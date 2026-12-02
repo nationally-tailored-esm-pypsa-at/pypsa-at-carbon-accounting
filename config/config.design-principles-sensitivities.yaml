@@ -10,12 +10,17 @@
 #   pixi run snakemake -call --configfile config/config.design-principles.yaml \
 #     config/config.design-principles-sensitivities.yaml
 #
-# Only the run list changes. The results sit next to the reference runs in
-# results/design-principles/. Add the reference runs (DP_base, DP1_no_national_data,
-# DP3_with_national_policy, DP3_no_national_policy) for a full run.
+# Only the run list changes. It replaces the one of the design-principle overlay, so a
+# full run lists the DP runs here again. The results all sit in
+# results/design-principles/.
 
 run:
   name:
+  - DP_base
+  - DP1_no_national_data
+  - DP2_at10
+  - DP3_with_national_policy
+  - DP3_no_national_policy
   - DP1S_klien_low
   - DP1S_klien_high
   - DP3S_targets_only

@@ -24,6 +24,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `DP3_no_national_policy` and `DP3S_embedding_only` also set `mods.tyndp_lower_bounds.years: []`: `apply_tyndp_transmission_lower_bounds` checks only the years, not `enable`, and crashed in 2030 and 2040 reading the input the rule drops when the switch is off
 
 ### Changed
+- **Resources set:** `config.design-principles.yaml` sets the resources for solving-runs directly to 160000 MB and 8h maximum. IIS-finding is limited to half an hour for gurobi.
+- **Slurm runs:** All design-principle runs and sensitivities use a temporal resolution of 6h (`clustering.temporal.averaging` in `config/config.design-principles.yaml`, before: the inherited 365h). `config/config.design-principles-sensitivities.yaml` lists the 5 DP runs as well, so both overlays together start the full set of 15 runs
 - B ii Transmission (P2) in `design_principles.py` has two plots: the total on the run's own lengths, and the transmission between NUTS 2 regions, where every run is weighted with the corridor lengths of `DP2_at10`. Reversed pipelines, which have length 0 in the network, now count with their real length in both
 - A Data (P1) in `design_principles.py` has an optional view with the KLIEN sensitivities (low, high, technical), off by default; the standard view is unchanged
 - C2 Energy supply (P3) in `design_principles.py` has an optional view with the policy sensitivities (`DP3S_targets_only`, `DP3S_embedding_only`, `DP3S_eu_cap_at_path_*`) next to the P3 pair, off by default; the standard plot is unchanged
