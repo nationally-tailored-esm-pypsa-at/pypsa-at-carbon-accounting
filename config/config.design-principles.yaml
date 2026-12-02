@@ -27,6 +27,11 @@ run:
     enable: true
     file: config/scenarios.design-principles.yaml
 
+# temporal resolution of all DP runs and sensitivities
+clustering:
+  temporal:
+    averaging: 6h
+
 solving:
   # Slurm request of solve_network_at. No DP benchmark yet; comparable 6h runs of
   # pypsa-industry-sensitivities peaked at 102 GB / 1.7 h (biomass) and

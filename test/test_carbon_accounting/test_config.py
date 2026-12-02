@@ -240,14 +240,19 @@ def sensitivity_configs(sensitivity_config) -> dict[str, dict]:
     return resolved
 
 
-def test_sensitivity_overlay_lists_the_sensitivity_runs(sensitivity_config):
-    assert sensitivity_config["run"]["name"] == list(SENSITIVITY_DIFFERENCES)
+def test_sensitivity_overlay_lists_all_runs(sensitivity_config, dp_config):
+    """A full run: the DP runs (the list is replaced, not merged) and sensitivities."""
+    assert sensitivity_config["run"]["name"] == [
+        *dp_config["run"]["name"],
+        *SENSITIVITY_DIFFERENCES,
+    ]
 
 
 def test_sensitivity_overlay_keeps_the_dp_setup(sensitivity_config, dp_config):
-    """Only the run list changes: same prefix, scenarios file and solver."""
+    """Only the run list changes: same prefix, scenarios file, resolution, solver."""
     for key in ("prefix", "scenarios"):
         assert sensitivity_config["run"][key] == dp_config["run"][key]
+    assert sensitivity_config["clustering"] == dp_config["clustering"]
     assert sensitivity_config["solving"] == dp_config["solving"]
 
 
