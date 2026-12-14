@@ -279,6 +279,11 @@ rule purge:
     run:
         import builtins
 
+        # --- START: Block Maintained by Carbon Accounting ---
+        # Disabled: results are kept and curated manually.
+        raise Exception("purge is disabled: results are curated manually.")
+        # --- END: Block Maintained by Carbon Accounting ---
+
         do_purge = builtins.input(
             "Do you really want to delete all generated files?\n"
             "\t* resources\n"

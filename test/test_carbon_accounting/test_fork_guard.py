@@ -46,6 +46,7 @@ CA_OWNED = (
 # keep in line with the hook table in CLAUDE.CA.md
 HOOKED = (
     "Snakefile",
+    "pixi.toml",
     "mods/network/common.py",
     "scripts/pypsa-at/additional_functionality.py",
     "scripts/solve_network.py",

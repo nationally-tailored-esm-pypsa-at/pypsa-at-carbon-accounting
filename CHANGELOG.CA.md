@@ -24,6 +24,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `DP3_no_national_policy` and `DP3S_embedding_only` also set `mods.tyndp_lower_bounds.years: []`: `apply_tyndp_transmission_lower_bounds` checks only the years, not `enable`, and crashed in 2030 and 2040 reading the input the rule drops when the switch is off
 
 ### Changed
+- `pixi run reset` and `snakemake purge` are disabled, because they delete `results/`; results are kept and curated manually
 - B ii Transmission (P2) in `design_principles.py` has two plots: the total on the run's own lengths, and the transmission between NUTS 2 regions, where every run is weighted with the corridor lengths of `DP2_at10`. Reversed pipelines, which have length 0 in the network, now count with their real length in both
 - A Data (P1) in `design_principles.py` has an optional view with the KLIEN sensitivities (low, high, technical), off by default; the standard view is unchanged
 - C2 Energy supply (P3) in `design_principles.py` has an optional view with the policy sensitivities (`DP3S_targets_only`, `DP3S_embedding_only`, `DP3S_eu_cap_at_path_*`) next to the P3 pair, off by default; the standard plot is unchanged
