@@ -29,9 +29,8 @@ technical potentials (one config switch, `use_technical_potentials`). `DP3_with_
   carbon accounting in all DP runs, so the DP results are independent of RQ3.
 - Spatial resolution: **AT35DE5** (the PyPSA-AT default) for all DP runs except `DP2_at10`.
 - Planning horizons: 2025, 2030, 2040, 2050 (from `config/config.at.yaml`).
-- Temporal resolution: inherited (`clustering.temporal`). If AT35 does not solve in acceptable
-  time, coarsen it **for all DP runs alike** in `config/config.design-principles.yaml` (never
-  for one run of a pair only).
+- Temporal resolution: 6h (`clustering.temporal.averaging`), set **for all DP runs alike** in
+  `config/config.design-principles.yaml` (never for one run of a pair only).
 - Scenarios go into `config/scenarios.design-principles.yaml` and `run.name` of
   `config/config.design-principles.yaml`; results land in `results/design-principles/<scenario>/`.
 - Scenario `mods` are deep-merged (`update_config`): keys can be overwritten, not deleted.
