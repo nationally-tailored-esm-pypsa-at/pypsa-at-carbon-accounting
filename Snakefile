@@ -436,5 +436,7 @@ rule clean:
         import shutil
 
         shutil.rmtree("resources")
-        shutil.rmtree("results")
+        # --- START: Block Maintained by Carbon Accounting ---
+        # results/ is kept: results are curated manually.
+        # --- END: Block Maintained by Carbon Accounting ---
         print("Data downloaded to data/ has not been cleaned.")

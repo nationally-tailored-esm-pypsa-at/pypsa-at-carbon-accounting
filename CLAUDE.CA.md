@@ -46,8 +46,8 @@ leaves them in place. The current hooks:
 
 | File | Hook |
 |---|---|
-| `Snakefile` | `configfile:` for `config/config.ca.yaml` and `config/plotting.ca.yaml`; disables `purge`, which deletes results |
-| `pixi.toml` | disables `pixi run reset`, which deletes results |
+| `Snakefile` | `configfile:` for `config/config.ca.yaml` and `config/plotting.ca.yaml`; `clean` keeps `results/` and `purge`, which deletes it, is disabled |
+| `pixi.toml` | `pixi run reset` keeps `results/` |
 | `mods/network/common.py` | `apply_carbon_accounting` after all PyPSA-AT network changes in `modify_prenetwork`; `apply_onwind_brownfield` only when `mods.carbon_accounting.onwind_brownfield.enable` (design-principle run DP1); `apply_cross_border_extension_limits` after `apply_carbon_accounting` (sensitivity S4); `fix_unpaired_gas_pipelines` before `check_retrofit_pairing` (gas grid unfrozen before 2030 in DP3) |
 | `scripts/pypsa-at/additional_functionality.py` | CA national budget instead of the AT one when `mods.carbon_accounting.enable`; `constraint_carbon_accounting` |
 | `scripts/solve_network.py` | `report_infeasibilities` instead of the upstream IIS search, which has no time limit and runs twice; a `TimeLimit` in the solver options would also limit the solve |
@@ -64,8 +64,12 @@ PyPSA-AT lines lists them in `REPLACED` there; a new CA-owned path goes to `CA_O
 
 ## Results
 
-`pixi run reset` and `snakemake purge` are disabled: results are kept and curated
-manually. Never delete anything in `results/`.
+Results are kept and curated manually. Never delete anything in `results/`.
+
+- `pixi run reset` wipes `logs/`, `resources/`, `benchmarks/` and `.snakemake/`, but keeps
+  `results/` (`CLAUDE.md` still lists it, as in PyPSA-AT)
+- `snakemake clean` only wipes `resources/`; `snakemake purge` is disabled
+- `test/test_carbon_accounting/test_results_protection.py` checks all three
 
 ## Guards
 
