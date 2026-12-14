@@ -46,6 +46,7 @@ CA_OWNED = (
 # keep in line with the hook table in CLAUDE.CA.md
 HOOKED = (
     "Snakefile",
+    "pixi.toml",
     "mods/network/common.py",
     "scripts/pypsa-at/additional_functionality.py",
     "scripts/solve_network.py",
@@ -60,6 +61,11 @@ HOOKED = (
 # PyPSA-AT lines that a fenced hook replaces, per hooked file (stripped). Any
 # other PyPSA-AT line that a hooked file drops or changes fails the guard.
 REPLACED = {
+    "Snakefile": ('shutil.rmtree("results")',),
+    "pixi.toml": (
+        "logs, resources, benchmarks, results, and .snakemake directories except \\",
+        "for dir in ./logs ./resources ./benchmarks ./results ./.snakemake; do \\",
+    ),
     "mods/network/common.py": ("apply_onwind_brownfield(n, snakemake)",),
     "scripts/pypsa-at/additional_functionality.py": (
         "constraint_national_co2_budgets(n, snakemake, investment_year)",
