@@ -48,8 +48,8 @@ PIXI_FROZEN=true pixi run snakemake -call all_at \
   horizon). An infeasible solve adds at most 30 min of IIS search (`IIS_TIME_LIMIT` in
   `mods/carbon_accounting/infeasibility.py`). Lower both values once the first
   solves have finished.
-- **`restart-times: 1`** resubmits a failed job once with the same request. It
-  catches failed downloads, not too small memory.
+- **No restarts.** The profile sets no `restart-times`: a failed job is not
+  resubmitted, since a retry with the same request does not fix too small memory.
 
 ## Current requests
 
