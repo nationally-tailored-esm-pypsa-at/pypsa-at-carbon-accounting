@@ -166,7 +166,10 @@ def _(DEMAND_PALETTE, PALETTE, ca, dp, mo, root_input, sens):
         options=["AT"], value="AT", label="Country"
     )  # TODO: add other countries, to be able to evaluate effects of AT on other countries too
     ignore_checks = mo.ui.checkbox(label="Continue despite failed checks")
+    # off by default: the checks rarely change once the networks are solved
+    checks_switch = mo.ui.switch(value=False, label="Run checks")
     return (
+        checks_switch,
         colours,
         country_select,
         differences,
@@ -312,6 +315,7 @@ def _(
 def _(
     ICONS,
     badge,
+    checks_switch,
     country,
     differences,
     ignore_checks,
@@ -322,25 +326,30 @@ def _(
     selected,
     step_status,
 ):
-    _checks = run_checks(selected, reference, country, differences, references)
-    _status = step_status(_checks)
-    _view = mo.vstack(
-        [
-            mo.md(f"## 1 Checks {ICONS[_status]}"),
-            *[badge(c) for c in _checks],
-            mo.accordion(
-                {
-                    c.name: mo.ui.table(c.details.reset_index(), selection=None)
-                    for c in _checks
-                    if not c.details.empty
-                }
-            ),
-            ignore_checks,
-        ]
-    )
-    mo.output.replace(_view)
-    # mo.stop replaces the cell output; pass the view so the checks stay visible
-    mo.stop(_status == "fail" and not ignore_checks.value, _view)
+    if not checks_switch.value:
+        # later cells run without the checks; turn the switch on to run them
+        mo.output.replace(mo.vstack([mo.md("## 1 Checks (off)"), checks_switch]))
+    else:
+        _checks = run_checks(selected, reference, country, differences, references)
+        _status = step_status(_checks)
+        _view = mo.vstack(
+            [
+                mo.md(f"## 1 Checks {ICONS[_status]}"),
+                checks_switch,
+                *[badge(c) for c in _checks],
+                mo.accordion(
+                    {
+                        c.name: mo.ui.table(c.details.reset_index(), selection=None)
+                        for c in _checks
+                        if not c.details.empty
+                    }
+                ),
+                ignore_checks,
+            ]
+        )
+        mo.output.replace(_view)
+        # mo.stop replaces the cell output; pass the view so the checks stay visible
+        mo.stop(_status == "fail" and not ignore_checks.value, _view)
     checked = True
     return (checked,)
 
