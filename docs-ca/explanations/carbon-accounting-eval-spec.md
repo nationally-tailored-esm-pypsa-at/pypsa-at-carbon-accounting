@@ -48,8 +48,16 @@ later steps don't run on broken inputs.
 | 7 Physical system response | All horizons. |
 | Summary | One table, scenario × horizon: pre-claim emissions, claims, reported total and budget of CT; EU system cost Δ and cost in CT Δ vs the reference. |
 
-Statistics are computed once per scenario and cached (`mo.cache` or `functools.cache`), so the
-selectors respond fast. The module functions take a mapping scenario → horizon → network and
+Statistics are computed once per scenario and cached on disk (`evals/carbon_accounting/cache.py`,
+under `evals/carbon_accounting/notebooks/__marimo__/results/`), so the selectors respond fast and a
+kernel restart reuses them. A cached result is reused while the network files (path, size, mtime),
+the code of the `evals` package and the installed versions of PyPSA, pandas, numpy, xarray and
+netCDF4 (`cache.DEPENDENCIES`) are unchanged; any change to a module there computes all results
+again. A result that cannot be stored, e.g. on a full disk, is still shown, with a warning. Networks
+are read only for a missing result, in parallel subprocesses, and kept in memory until the kernel
+restarts. Each subprocess needs memory for one network: on machines with less memory, start the
+notebook with fewer of them than the default 8, e.g. `CA_CACHE_WORKERS=2 pixi run marimo edit evals/carbon_accounting/notebooks/carbon_accounting.py`.
+To start over, delete that cache folder. The module functions take a mapping scenario → horizon → network and
 return frames with a `scenario` level, so they work for any number of scenarios.
 
 ## (2) National balance bridge

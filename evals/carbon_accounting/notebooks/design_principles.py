@@ -39,10 +39,11 @@ def _():
         sys.path.insert(0, str(REPO))
 
     from evals.carbon_accounting import accounting as ca
+    from evals.carbon_accounting import cache
     from evals.carbon_accounting import design_principles as dp
     from evals.carbon_accounting import sensitivities as sens
 
-    return REPO, ca, dp, go, make_subplots, mo, pd, px, sens
+    return REPO, ca, cache, dp, go, make_subplots, mo, pd, px, sens
 
 
 @app.cell
@@ -146,7 +147,6 @@ def _(DEMAND_PALETTE, PALETTE, ca, dp, mo, root_input, sens):
     colours = {s: PALETTE[_slots.index(s) % len(PALETTE)] for s in standard} | {
         s: DEMAND_PALETTE[i % len(DEMAND_PALETTE)] for i, s in enumerate(on_demand)
     }
-    paths = {s: str(next(iter(h.values())).parents[1]) for s, h in files.items()}
     scenario_select = mo.ui.multiselect(
         options=standard, value=standard, label="Standard runs"
     )
@@ -166,13 +166,15 @@ def _(DEMAND_PALETTE, PALETTE, ca, dp, mo, root_input, sens):
         options=["AT"], value="AT", label="Country"
     )  # TODO: add other countries, to be able to evaluate effects of AT on other countries too
     ignore_checks = mo.ui.checkbox(label="Continue despite failed checks")
+    # off by default: the checks rarely change once the networks are solved
+    checks_switch = mo.ui.switch(value=False, label="Run checks")
     return (
+        checks_switch,
         colours,
         country_select,
         differences,
         files,
         ignore_checks,
-        paths,
         reference_select,
         references,
         scenario_select,
@@ -182,46 +184,85 @@ def _(DEMAND_PALETTE, PALETTE, ca, dp, mo, root_input, sens):
 
 
 @app.cell
-def _(ca, files, mo, paths):
+def _(cache, dp, files):
+    # results are cached on disk (``cache.cached``) and survive a kernel restart;
+    # networks are read, in parallel, only for a missing result
     def stamp(scenario: str) -> tuple:
-        """Return the files of a scenario with size and mtime, the cache key."""
-        return tuple(
-            (str(p), p.stat().st_size, p.stat().st_mtime_ns)
-            for p in files[scenario].values()
+        """Return the file state of a scenario, part of every cache key."""
+        return cache.file_state(files[scenario].values())
+
+    def networks(scenarios: list[str]) -> dict:
+        """Return the networks of scenarios; files not in memory are read in parallel."""
+        return cache.networks({s: files[s] for s in scenarios})
+
+    def per_scenario(name: str, scenario: str, country: str) -> object:
+        """Apply a per-run function of ``dp`` to one scenario, cached."""
+        return cache.cached(
+            f"dp.{name}",
+            lambda: getattr(dp, name)(networks([scenario]), country),
+            scenario,
+            country,
+            stamp(scenario),
         )
 
-    @mo.cache
-    def load(path: str, state: tuple) -> dict:
-        """Load the solved networks of one scenario, once per file state."""
-        return ca.load_networks(path)
+    def prefetch(names: tuple[str, ...], scenarios: list[str], country: str) -> None:
+        """Read the networks of all scenarios with a missing result at once."""
+        networks(
+            [
+                s
+                for s in scenarios
+                if not all(
+                    cache.is_cached(f"dp.{n}", s, country, stamp(s)) for n in names
+                )
+            ]
+        )
 
-    def networks(scenarios) -> dict:
-        return {s: load(paths[s], stamp(s)) for s in scenarios}
+    def pair(name: str, reference: str, other: str, country: str, *args) -> object:
+        """Apply a function of ``dp`` to the common horizons of two runs, cached."""
+        return cache.cached(
+            f"dp.{name}",
+            lambda: getattr(dp, name)(
+                dp.common_horizons(networks([reference, other])), country, *args
+            ),
+            reference,
+            other,
+            country,
+            args,
+            stamp(reference),
+            stamp(other),
+        )
 
-    return networks, stamp
+    def run_checks(
+        runs: list[str],
+        reference: str,
+        country: str,
+        differences: dict[str, set[str]],
+        references: dict[str, str],
+    ) -> list:
+        """Run :func:`dp.checks` on runs, cached."""
+        # the config diff also reads the config of each run's own reference
+        compared = [references.get(s, reference) for s in runs]
+        read = [s for s in dict.fromkeys([*runs, *compared]) if s in files]
+        return cache.cached(
+            "dp.checks",
+            lambda: dp.checks(
+                {s: files[s] for s in read},
+                networks(runs),
+                reference,
+                country,
+                differences,
+                references,
+            ),
+            runs,
+            reference,
+            country,
+            differences,
+            references,
+            read,
+            [stamp(s) for s in read],
+        )
 
-
-@app.cell
-def _(dp, mo, networks, stamp):
-    # own cell: mo.cache cannot hash a function of the same cell (``networks``) and
-    # fails with a KeyError on private variables of the cells it depends on
-    @mo.cache
-    def per_scenario(name: str, scenario: str, country: str, state: tuple):
-        """Apply a per-run function of ``dp`` to one scenario, once."""
-        return getattr(dp, name)(networks([scenario]), country)
-
-    @mo.cache
-    def cached_pair(name: str, reference: str, other: str, country: str, states, *args):
-        """Apply a function of ``dp`` to the common horizons of two runs, once."""
-        nets = dp.common_horizons(networks([reference, other]))
-        return getattr(dp, name)(nets, country, *args)
-
-    def pair(name: str, reference: str, other: str, country: str, *args):
-        """Call :func:`cached_pair` keyed by the file state of both runs."""
-        states = (stamp(reference), stamp(other))
-        return cached_pair(name, reference, other, country, states, *args)
-
-    return pair, per_scenario
+    return pair, per_scenario, prefetch, run_checks
 
 
 @app.cell(expand_output=True)
@@ -284,63 +325,56 @@ def _(
 def _(
     ICONS,
     badge,
+    checks_switch,
     country,
     differences,
-    dp,
-    files,
     ignore_checks,
     mo,
-    networks,
     reference,
     references,
+    run_checks,
     selected,
     step_status,
 ):
-    _checks = dp.checks(
-        {s: files[s] for s in selected},
-        networks(selected),
-        reference,
-        country,
-        differences,
-        references,
-    )
-    _status = step_status(_checks)
-    _view = mo.vstack(
-        [
-            mo.md(f"## 1 Checks {ICONS[_status]}"),
-            *[badge(c) for c in _checks],
-            mo.accordion(
-                {
-                    c.name: mo.ui.table(c.details.reset_index(), selection=None)
-                    for c in _checks
-                    if not c.details.empty
-                }
-            ),
-            ignore_checks,
-        ]
-    )
-    mo.output.replace(_view)
-    # mo.stop replaces the cell output; pass the view so the checks stay visible
-    mo.stop(_status == "fail" and not ignore_checks.value, _view)
+    if not checks_switch.value:
+        # later cells run without the checks; turn the switch on to run them
+        mo.output.replace(mo.vstack([mo.md("## 1 Checks (off)"), checks_switch]))
+    else:
+        _checks = run_checks(selected, reference, country, differences, references)
+        _status = step_status(_checks)
+        _view = mo.vstack(
+            [
+                mo.md(f"## 1 Checks {ICONS[_status]}"),
+                checks_switch,
+                *[badge(c) for c in _checks],
+                mo.accordion(
+                    {
+                        c.name: mo.ui.table(c.details.reset_index(), selection=None)
+                        for c in _checks
+                        if not c.details.empty
+                    }
+                ),
+                ignore_checks,
+            ]
+        )
+        mo.output.replace(_view)
+        # mo.stop replaces the cell output; pass the view so the checks stay visible
+        mo.stop(_status == "fail" and not ignore_checks.value, _view)
     checked = True
     return (checked,)
 
 
 @app.cell
-def _(checked, country, mo, pd, per_scenario, selected, stamp):
+def _(checked, country, mo, pd, per_scenario, prefetch, selected):
     assert checked
+    _names = ("global_constraints", "costs", "potential_summary", "transmission_table")
+    prefetch(_names, selected, country)
     _frames = {}
     for _scenario in mo.status.progress_bar(
         selected, title="Evaluating scenarios", remove_on_exit=True
     ):
         _frames[_scenario] = {
-            name: per_scenario(name, _scenario, country, stamp(_scenario))
-            for name in (
-                "global_constraints",
-                "costs",
-                "potential_summary",
-                "transmission_table",
-            )
+            name: per_scenario(name, _scenario, country) for name in _names
         }
     constraints = pd.concat([f["global_constraints"] for f in _frames.values()])
     cost = pd.concat([f["costs"] for f in _frames.values()])
@@ -545,14 +579,13 @@ def _(
     layout,
     make_subplots,
     mo,
-    networks,
     pd,
     per_scenario,
     potential,
     reference,
     references,
+    run_checks,
     sens,
-    stamp,
     step_status,
     table,
 ):
@@ -562,14 +595,7 @@ def _(
     _added = [s for s in _labels if s in files]
     _runs = list(dict.fromkeys([reference, a_select.value, *_added]))
     _names = {s: f"{_labels[s]} ({s})" if s in _labels else s for s in _runs}
-    _checks = dp.checks(
-        {s: files[s] for s in _runs},
-        networks(_runs),
-        reference,
-        country,
-        differences,
-        references,
-    )
+    _checks = run_checks(_runs, reference, country, differences, references)
     _status = step_status(_checks)
     _notes = [f"`{s}` has no solved networks." for s in _labels if s not in files]
     for _scenario in _runs:
@@ -591,7 +617,7 @@ def _(
         [
             potential.loc[[s]]
             if s in potential.index.unique("scenario")
-            else per_scenario("potential_summary", s, country, stamp(s))
+            else per_scenario("potential_summary", s, country)
             for s in _runs
         ]
     )
@@ -1191,13 +1217,12 @@ def _(
     ignore_checks,
     make_subplots,
     mo,
-    networks,
     pd,
     per_scenario,
     reference,
     references,
+    run_checks,
     sens,
-    stamp,
     step_status,
     table,
 ):
@@ -1211,14 +1236,7 @@ def _(
     _runs = [s for s in _labels if s in files]
     _names = {s: f"{_labels[s]} ({s})" for s in _runs}
     _checked = list(dict.fromkeys([reference, *_runs]))
-    _checks = dp.checks(
-        {s: files[s] for s in _checked},
-        networks(_checked),
-        reference,
-        country,
-        differences,
-        references,
-    )
+    _checks = run_checks(_checked, reference, country, differences, references)
     # a config difference is shown, not blocking: the 2025 networks of two runs were
     # solved before `tyndp_lower_bounds.years: []`, which has no effect in 2025
     _status = step_status([c for c in _checks if c.name != "Config diff"])
@@ -1247,7 +1265,7 @@ def _(
     mo.stop(_with not in files or _no not in files, _head)
 
     _supply = pd.concat(
-        [per_scenario("energy_supply_table", s, country, stamp(s)) for s in _runs]
+        [per_scenario("energy_supply_table", s, country) for s in _runs]
     )
     _supply["total"] = _supply["produced"] + _supply["net import"]
     _supply = dp.add_deltas(_supply, _with)

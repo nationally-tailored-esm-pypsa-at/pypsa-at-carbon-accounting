@@ -40,9 +40,10 @@ def _():
         sys.path.insert(0, str(REPO))
 
     from evals.carbon_accounting import accounting as ca
+    from evals.carbon_accounting import cache
     from evals.carbon_accounting import pathways as cp
 
-    return REPO, ca, cp, go, mo, pd
+    return REPO, ca, cache, cp, go, mo, pd
 
 
 @app.cell
@@ -178,50 +179,56 @@ def _(ca, country_select, info, mo, scenario_select):
 
 
 @app.cell
-def _(ca, cp, mo):
-    @mo.cache
-    def load(path: str) -> dict:
-        """Load the solved networks of one scenario, once."""
-        return ca.load_networks(path)
+def _(cache, cp, files):
+    # results are cached on disk (``cache.cached``) and survive a kernel restart;
+    # networks are read, in parallel, only for a missing result
+    def stamp(scenario: str) -> tuple:
+        """Return the file state of a scenario, part of every cache key."""
+        return cache.file_state(files[scenario].values())
 
-    @mo.cache
-    def scenario_emissions(path: str, scenario: str):
-        """Evaluate one scenario under every evaluator, once."""
-        return cp.emissions({scenario: load(path)})
+    def per_scenario(name: str, scenario: str, *args) -> object:
+        """Apply a function of ``cp`` to one scenario, cached."""
+        return cache.cached(
+            f"cp.{name}",
+            lambda: getattr(cp, name)(
+                cache.networks({scenario: files[scenario]}), *args
+            ),
+            scenario,
+            args,
+            stamp(scenario),
+        )
 
-    @mo.cache
-    def scenario_checks(path: str, scenario: str) -> list:
-        """Check the evaluators on one scenario, once."""
-        return cp.checks({scenario: load(path)})
+    def prefetch(calls: list[tuple[str, tuple]], scenarios: list[str]) -> None:
+        """Read the networks of all scenarios with a missing result at once."""
+        cache.networks(
+            {
+                s: files[s]
+                for s in scenarios
+                if not all(
+                    cache.is_cached(f"cp.{name}", s, args, stamp(s))
+                    for name, args in calls
+                )
+            }
+        )
 
-    return load, scenario_checks, scenario_emissions
+    return per_scenario, prefetch
 
 
 @app.cell
-def _(
-    badge,
-    country,
-    cp,
-    files,
-    load,
-    mo,
-    pd,
-    scenario_checks,
-    scenario_emissions,
-    selected,
-):
-    _paths = {s: str(files[s][next(iter(files[s]))].parents[1]) for s in selected}
+def _(badge, country, cp, mo, pd, per_scenario, prefetch, selected):
+    prefetch([("emissions", ()), ("checks", ()), ("budgets", ([country],))], selected)
     _frames, _checks = [], {}
     for _scenario in mo.status.progress_bar(
-        selected, title="Loading and evaluating scenarios", remove_on_exit=True
+        selected, title="Evaluating scenarios", remove_on_exit=True
     ):
-        _frames.append(scenario_emissions(_paths[_scenario], _scenario))
-        for _check in scenario_checks(_paths[_scenario], _scenario):
+        _frames.append(per_scenario("emissions", _scenario))
+        for _check in per_scenario("checks", _scenario):
             _checks.setdefault(_check.name, []).append((_scenario, _check))
     frame = pd.concat(_frames)
     totals = cp.national_totals(frame, country)
-    _networks = {s: load(_paths[s]) for s in selected}
-    budget = cp.budgets(_networks, [country])[country]
+    budget = pd.concat([per_scenario("budgets", s, [country]) for s in selected])[
+        country
+    ]
 
     # one badge per check, merged over the scenarios
     _summary = [cp.merge_checks([c for _, c in _items]) for _items in _checks.values()]

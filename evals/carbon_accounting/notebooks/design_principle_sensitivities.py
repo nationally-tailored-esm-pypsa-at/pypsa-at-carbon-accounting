@@ -35,9 +35,10 @@ def _():
         sys.path.insert(0, str(REPO))
 
     from evals.carbon_accounting import accounting as ca
+    from evals.carbon_accounting import cache
     from evals.carbon_accounting import sensitivities as sens
 
-    return REPO, ca, go, mo, pd, sens
+    return REPO, ca, cache, go, mo, pd, sens
 
 
 @app.cell
@@ -122,8 +123,7 @@ def _(ca, mo, root_input, sens):
     _meta = ca.read_meta(next(iter(next(iter(files.values())).values())))
     horizons = [str(h) for h in _meta["planning_horizons"]]
     available = [s for s in sens.runs() if s in files]
-    paths = {s: str(next(iter(h.values())).parents[1]) for s, h in files.items()}
-    return available, files, horizons, paths
+    return available, files, horizons
 
 
 @app.cell(expand_output=True)
@@ -172,41 +172,57 @@ def _(mo):
 
 
 @app.cell
-def _(ca, files, mo, paths):
+def _(cache, files, sens):
+    # results are cached on disk (``cache.cached``) and survive a kernel restart;
+    # networks are read, in parallel, only for a missing result
     def stamp(scenario: str) -> tuple:
-        """Return the files of a scenario with size and mtime, the cache key."""
-        return tuple(
-            (str(p), p.stat().st_size, p.stat().st_mtime_ns)
-            for p in files[scenario].values()
+        """Return the file state of a scenario, part of every cache key."""
+        return cache.file_state(files[scenario].values())
+
+    def networks(scenarios: list[str]) -> dict:
+        """Return the networks of scenarios; files not in memory are read in parallel."""
+        return cache.networks({s: files[s] for s in scenarios})
+
+    def cached_headlines(scenario: str, country: str) -> object:
+        """Return the headline metrics of one scenario, cached."""
+        return cache.cached(
+            "sens.headlines",
+            lambda: sens.headlines(networks([scenario]), country),
+            scenario,
+            country,
+            stamp(scenario),
         )
 
-    @mo.cache
-    def load(path: str, state: tuple) -> dict:
-        """Load the solved networks of one scenario, once per file state."""
-        return ca.load_networks(path)
+    def prefetch_headlines(scenarios: list[str], country: str) -> None:
+        """Read the networks of all scenarios without cached headlines at once."""
+        networks(
+            [
+                s
+                for s in scenarios
+                if not cache.is_cached("sens.headlines", s, country, stamp(s))
+            ]
+        )
 
-    def networks(scenario: str) -> dict:
-        return load(paths[scenario], stamp(scenario))
-
-    return networks, stamp
-
-
-@app.cell
-def _(mo, networks, sens, stamp):
-    @mo.cache
-    def cached_headlines(scenario: str, country: str, state: tuple):
-        """Return the headline metrics of one scenario, once per file state."""
-        return sens.headlines({scenario: networks(scenario)}, country)
-
-    @mo.cache
-    def cached_bounds(run: str, reference: str, country: str, states: tuple):
-        """Return the S4 bound check per horizon solved in both runs."""
-        a, b = networks(run), networks(reference)
+    def _bounds(run: str, reference: str, country: str) -> dict:
+        nets = networks([run, reference])
+        a, b = nets[run], nets[reference]
         return {
             h: sens.bound_changes(a[h], b[h], country) for h in sorted(a.keys() & b)
         }
 
-    return cached_bounds, cached_headlines
+    def cached_bounds(run: str, reference: str, country: str) -> dict:
+        """Return the S4 bound check per horizon solved in both runs, cached."""
+        return cache.cached(
+            "sens.bound_changes",
+            lambda: _bounds(run, reference, country),
+            run,
+            reference,
+            country,
+            stamp(run),
+            stamp(reference),
+        )
+
+    return cached_bounds, cached_headlines, prefetch_headlines
 
 
 @app.cell(expand_output=True)
@@ -219,16 +235,13 @@ def _(
     mo,
     pd,
     sens,
-    stamp,
 ):
     _views = []
     for _run in ("DP3S_extension_half", "DP3S_extension_double"):
         _ref = sens.SENSITIVITY_REFERENCES[_run]
         if _run not in available or _ref not in available:
             continue
-        _checks = cached_bounds(
-            _run, _ref, country_select.value, (stamp(_run), stamp(_ref))
-        )
+        _checks = cached_bounds(_run, _ref, country_select.value)
         for _horizon, _check in _checks.items():
             _named = ca.Check(
                 f"S4 bounds {_run} {_horizon}", _check.status, _check.message
@@ -260,9 +273,10 @@ def _(
 
 
 @app.cell
-def _(available, cached_headlines, country_select, mo, pd, sens, stamp):
+def _(available, cached_headlines, country_select, mo, pd, prefetch_headlines, sens):
+    prefetch_headlines(available, country_select.value)
     _frames = [
-        cached_headlines(s, country_select.value, stamp(s))
+        cached_headlines(s, country_select.value)
         for s in mo.status.progress_bar(
             available, title="Evaluating runs", remove_on_exit=True
         )
