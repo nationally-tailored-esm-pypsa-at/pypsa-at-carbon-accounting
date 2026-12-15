@@ -20,7 +20,9 @@ with the solver's values.
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pypsa
@@ -910,6 +912,30 @@ def regional_capacities(n: pypsa.Network, country: str, level: int = 2) -> pd.Se
 
     out = pd.concat(parts) / GW
     return out[out.index.get_level_values("region").str[:2] == country]
+
+
+def region_shapes(path: str | Path, country: str, level: int = 2) -> gpd.GeoSeries:
+    """
+    Return the outlines of the NUTS regions of a country.
+
+    Parameters
+    ----------
+    path
+        NUTS 3 shapes of a run (``resources/{prefix}/{scenario}/nuts3_shapes.geojson``).
+    country
+        Country code.
+    level
+        NUTS level of the regions; NUTS 3 regions are dissolved into it.
+
+    Returns
+    -------
+    :
+        Geometries in EPSG:4326, indexed by ``region``.
+    """
+    shapes = gpd.read_file(path).set_index("index")
+    shapes = shapes[shapes.index.str[:2] == country]
+    shapes["region"] = region(shapes.index.to_series(), level)
+    return shapes[["region", "geometry"]].dissolve("region").geometry.to_crs(4326)
 
 
 def _by_region(values: pd.Series, regions: pd.Series, technology: str) -> pd.Series:

@@ -486,6 +486,26 @@ class TestRegions:
         assert out[("AT11", "hydro turbine")] == pytest.approx(4.0)
         assert out[("AT11", "onwind")] == pytest.approx(1.0)
 
+    def test_region_shapes_dissolved_to_nuts2(self, tmp_path):
+        import geopandas as gpd
+        from shapely.geometry import box
+
+        shapes = gpd.GeoDataFrame(
+            {"index": ["AT111", "AT112", "AT121", "DE111"]},
+            geometry=[
+                box(0, 0, 1, 1),
+                box(1, 0, 2, 1),
+                box(0, 1, 1, 2),
+                box(5, 5, 6, 6),
+            ],
+            crs=4326,
+        )
+        path = tmp_path / "nuts3_shapes.geojson"
+        shapes.to_file(path)
+        out = dp.region_shapes(path, "AT")
+        assert out.index.tolist() == ["AT11", "AT12"]
+        assert out["AT11"].area == pytest.approx(2.0)
+
     def test_missing_horizon_is_skipped(self):
         a, b = _regional_network({"AT11": 1000}), _regional_network({"AT11": 2000})
         networks = {"x": {"2030": a, "2040": a}, "y": {"2030": b}}
