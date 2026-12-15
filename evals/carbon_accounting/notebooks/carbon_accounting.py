@@ -37,9 +37,10 @@ def _():
         sys.path.insert(0, str(REPO))
 
     from evals.carbon_accounting import accounting as ca
+    from evals.carbon_accounting import cache
     from evals.carbon_accounting import pathways as cp
 
-    return REPO, ca, cp, go, make_subplots, mo, pd, px
+    return REPO, ca, cache, cp, go, make_subplots, mo, pd, px
 
 
 @app.cell
@@ -198,17 +199,27 @@ def _(badge, ca, country_select, info, mo, reference_select, scenario_select):
 
 
 @app.cell
-def _(ca, cp, mo):
-    @mo.cache
-    def load(path: str) -> dict:
-        """Load the solved networks of one scenario, once."""
-        return ca.load_networks(path)
+def _(ca, cache, cp, files):
+    # results are cached on disk (``cache.cached``) and survive a kernel restart;
+    # networks are read, in parallel, only for a missing result
+    STATISTICS = (
+        "bridge",
+        "technology",
+        "consistency",
+        "target",
+        "physical",
+        "surplus",
+        "transfers",
+        "values",
+    )  # part of the cache key: change it when changing the statistics below
 
-    @mo.cache
-    def scenario_frames(path: str, scenario: str, country: str) -> dict:
-        """Compute every statistic of one scenario, once per country."""
-        networks = {scenario: load(path)}
-        return {
+    def stamp(scenario: str) -> tuple:
+        """Return the file state of a scenario, part of every cache key."""
+        return cache.file_state(files[scenario].values())
+
+    def compute_frames(scenario: str, country: str) -> dict:
+        networks = cache.networks({scenario: files[scenario]})
+        frames = {
             "bridge": ca.balance_bridge(networks, country),
             "technology": cp.evaluated_bridge(networks, country, cp.TECHNOLOGY),
             "consistency": ca.consistency(networks, country),
@@ -218,18 +229,43 @@ def _(ca, cp, mo):
             "transfers": ca.implicit_transfers(networks),
             "values": ca.attribute_values(networks, country),
         }
+        assert tuple(frames) == STATISTICS
+        return frames
 
-    return (scenario_frames,)
+    def scenario_frames(scenario: str, country: str) -> dict:
+        """Compute every statistic of one scenario, cached."""
+        return cache.cached(
+            "ca.scenario_frames",
+            lambda: compute_frames(scenario, country),
+            STATISTICS,
+            scenario,
+            country,
+            stamp(scenario),
+        )
+
+    def prefetch(scenarios, country: str) -> None:
+        """Read the networks of all scenarios with a missing result at once."""
+        cache.networks(
+            {
+                s: files[s]
+                for s in scenarios
+                if not cache.is_cached(
+                    "ca.scenario_frames", STATISTICS, s, country, stamp(s)
+                )
+            }
+        )
+
+    return prefetch, scenario_frames
 
 
 @app.cell
-def _(country, files, mo, pd, scenario_frames, selected):
+def _(country, mo, pd, prefetch, scenario_frames, selected):
+    prefetch(selected, country)
     _frames = {}
     for _scenario in mo.status.progress_bar(
-        selected, title="Loading and evaluating scenarios", remove_on_exit=True
+        selected, title="Evaluating scenarios", remove_on_exit=True
     ):
-        _path = str(files[_scenario][next(iter(files[_scenario]))].parents[1])
-        _frames[_scenario] = scenario_frames(_path, _scenario, country)
+        _frames[_scenario] = scenario_frames(_scenario, country)
     bridge = pd.concat([f["bridge"] for f in _frames.values()])
     technology = pd.concat([f["technology"] for f in _frames.values()])
     consistency = pd.concat([f["consistency"] for f in _frames.values()])
