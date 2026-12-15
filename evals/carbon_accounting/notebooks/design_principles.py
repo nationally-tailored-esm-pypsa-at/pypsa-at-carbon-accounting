@@ -191,11 +191,11 @@ def _(cache, dp, files):
         """Return the file state of a scenario, part of every cache key."""
         return cache.file_state(files[scenario].values())
 
-    def networks(scenarios) -> dict:
+    def networks(scenarios: list[str]) -> dict:
         """Return the networks of scenarios; files not in memory are read in parallel."""
         return cache.networks({s: files[s] for s in scenarios})
 
-    def per_scenario(name: str, scenario: str, country: str):
+    def per_scenario(name: str, scenario: str, country: str) -> object:
         """Apply a per-run function of ``dp`` to one scenario, cached."""
         return cache.cached(
             f"dp.{name}",
@@ -205,7 +205,7 @@ def _(cache, dp, files):
             stamp(scenario),
         )
 
-    def prefetch(names, scenarios, country: str) -> None:
+    def prefetch(names: tuple[str, ...], scenarios: list[str], country: str) -> None:
         """Read the networks of all scenarios with a missing result at once."""
         networks(
             [
@@ -217,7 +217,7 @@ def _(cache, dp, files):
             ]
         )
 
-    def pair(name: str, reference: str, other: str, country: str, *args):
+    def pair(name: str, reference: str, other: str, country: str, *args) -> object:
         """Apply a function of ``dp`` to the common horizons of two runs, cached."""
         return cache.cached(
             f"dp.{name}",
@@ -232,12 +232,21 @@ def _(cache, dp, files):
             stamp(other),
         )
 
-    def run_checks(runs, reference: str, country: str, differences, references):
+    def run_checks(
+        runs: list[str],
+        reference: str,
+        country: str,
+        differences: dict[str, set[str]],
+        references: dict[str, str],
+    ) -> list:
         """Run :func:`dp.checks` on runs, cached."""
+        # the config diff also reads the config of each run's own reference
+        compared = [references.get(s, reference) for s in runs]
+        read = [s for s in dict.fromkeys([*runs, *compared]) if s in files]
         return cache.cached(
             "dp.checks",
             lambda: dp.checks(
-                {s: files[s] for s in runs},
+                {s: files[s] for s in read},
                 networks(runs),
                 reference,
                 country,
@@ -249,7 +258,8 @@ def _(cache, dp, files):
             country,
             differences,
             references,
-            [stamp(s) for s in runs],
+            read,
+            [stamp(s) for s in read],
         )
 
     return pair, per_scenario, prefetch, run_checks

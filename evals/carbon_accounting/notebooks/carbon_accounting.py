@@ -243,7 +243,7 @@ def _(ca, cache, cp, files):
             stamp(scenario),
         )
 
-    def prefetch(scenarios, country: str) -> None:
+    def prefetch(scenarios: list[str], country: str) -> None:
         """Read the networks of all scenarios with a missing result at once."""
         cache.networks(
             {

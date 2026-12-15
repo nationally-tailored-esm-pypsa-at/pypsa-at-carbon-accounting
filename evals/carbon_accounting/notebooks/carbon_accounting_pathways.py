@@ -186,7 +186,7 @@ def _(cache, cp, files):
         """Return the file state of a scenario, part of every cache key."""
         return cache.file_state(files[scenario].values())
 
-    def per_scenario(name: str, scenario: str, *args):
+    def per_scenario(name: str, scenario: str, *args) -> object:
         """Apply a function of ``cp`` to one scenario, cached."""
         return cache.cached(
             f"cp.{name}",
@@ -198,7 +198,7 @@ def _(cache, cp, files):
             stamp(scenario),
         )
 
-    def prefetch(calls, scenarios) -> None:
+    def prefetch(calls: list[tuple[str, tuple]], scenarios: list[str]) -> None:
         """Read the networks of all scenarios with a missing result at once."""
         cache.networks(
             {

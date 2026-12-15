@@ -5,6 +5,7 @@
 """Unit tests for evals/carbon_accounting/cache.py."""
 
 import os
+import threading
 
 import pandas as pd
 import pypsa
@@ -63,6 +64,12 @@ class TestKeys:
         module.write_text("x = 2")
         assert cache.code_version.__wrapped__(tmp_path) != before
 
+    def test_code_version_changes_with_dependencies(self, tmp_path, monkeypatch):
+        (tmp_path / "module.py").write_text("x = 1")
+        before = cache.code_version.__wrapped__(tmp_path)
+        monkeypatch.setattr(cache.importlib.metadata, "version", lambda p: "0.0.0")
+        assert cache.code_version.__wrapped__(tmp_path) != before
+
     def test_code_version_ignores_notebooks(self, tmp_path):
         (tmp_path / "notebooks").mkdir()
         (tmp_path / "module.py").write_text("x = 1")
@@ -103,6 +110,16 @@ class TestCached:
         cache.cached("f", compute, "AT", directory=tmp_path)
         assert compute.calls == 2
 
+    def test_failed_write_returns_result(self, tmp_path):
+        # a file in place of the cache directory makes every write fail
+        (tmp_path / "file").write_text("not a directory")
+        directory = tmp_path / "file" / "results"
+        compute = Counter()
+        result = cache.cached("f", compute, "AT", directory=directory)
+        assert result["value"].tolist() == [1]
+        assert cache.cached("f", compute, "AT", directory=directory) is result
+        assert compute.calls == 1
+
 
 class TestNetworks:
     @pytest.fixture(scope="class")
@@ -120,7 +137,7 @@ class TestNetworks:
                 files.setdefault(scenario, {})[horizon] = path
         return files
 
-    def test_reads_all_files_in_parallel(self, files):
+    def test_reads_all_files(self, files):
         networks = cache.networks(files, workers=4)
         assert list(networks) == ["base", "carrier"]
         assert list(networks["base"]) == ["2030", "2050"]
@@ -128,6 +145,18 @@ class TestNetworks:
         assert list(n.buses.index) == ["carrier-2030"]
         assert isinstance(n.statistics, ESMStatistics)
         assert n.year == "2030"
+
+    def test_reads_in_parallel(self, files, monkeypatch):
+        # every read waits for the others: sequential reads break the barrier
+        barrier = threading.Barrier(4, timeout=10)
+
+        def read(path):
+            barrier.wait()
+            return pypsa.Network()
+
+        monkeypatch.setattr(cache, "_read", read)
+        cache.networks(files, workers=4)
+        assert not barrier.broken
 
     def test_reads_once(self, files):
         first = cache.networks({"base": files["base"]})

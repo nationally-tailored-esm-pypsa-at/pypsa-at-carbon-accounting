@@ -179,11 +179,11 @@ def _(cache, files, sens):
         """Return the file state of a scenario, part of every cache key."""
         return cache.file_state(files[scenario].values())
 
-    def networks(scenarios) -> dict:
+    def networks(scenarios: list[str]) -> dict:
         """Return the networks of scenarios; files not in memory are read in parallel."""
         return cache.networks({s: files[s] for s in scenarios})
 
-    def cached_headlines(scenario: str, country: str):
+    def cached_headlines(scenario: str, country: str) -> object:
         """Return the headline metrics of one scenario, cached."""
         return cache.cached(
             "sens.headlines",
@@ -193,7 +193,7 @@ def _(cache, files, sens):
             stamp(scenario),
         )
 
-    def prefetch_headlines(scenarios, country: str) -> None:
+    def prefetch_headlines(scenarios: list[str], country: str) -> None:
         """Read the networks of all scenarios without cached headlines at once."""
         networks(
             [
@@ -210,7 +210,7 @@ def _(cache, files, sens):
             h: sens.bound_changes(a[h], b[h], country) for h in sorted(a.keys() & b)
         }
 
-    def cached_bounds(run: str, reference: str, country: str):
+    def cached_bounds(run: str, reference: str, country: str) -> dict:
         """Return the S4 bound check per horizon solved in both runs, cached."""
         return cache.cached(
             "sens.bound_changes",

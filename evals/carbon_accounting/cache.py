@@ -17,7 +17,9 @@ Two layers, both for solved runs whose files no longer change:
 Without a cache miss, no network is loaded at all.
 """
 
+import contextlib
 import hashlib
+import importlib.metadata
 import json
 import logging
 import os
@@ -40,7 +42,11 @@ T = TypeVar("T")
 
 EVALS = Path(__file__).resolve().parents[1]
 CACHE_DIR = Path(__file__).resolve().parent / "notebooks" / "__marimo__" / "results"
-WORKERS = 8  # parallel network reads; each worker needs memory for one network
+# parallel network reads; each worker needs memory for one network, so set
+# CA_CACHE_WORKERS on machines with less memory
+WORKERS = int(os.environ.get("CA_CACHE_WORKERS", 8))
+# installed packages that change evaluation results, part of the code version
+DEPENDENCIES = ("pypsa", "pandas", "numpy", "xarray", "netCDF4")
 
 _networks: dict[tuple, pypsa.Network] = {}
 _results: dict[str, Any] = {}
@@ -60,10 +66,12 @@ def code_version(root: Path = EVALS) -> str:
     Return a hash of the evaluation code, so that changed code invalidates results.
 
     Covers every Python and TOML file of the evals package except the notebooks,
-    which only plot, and the installed PyPSA version. Computed once per kernel: a
-    kernel restart loads changed code and changes the hash.
+    which only plot, and the installed versions of :data:`DEPENDENCIES`. Computed
+    once per kernel: a kernel restart loads changed code and changes the hash.
     """
-    digest = hashlib.sha256(pypsa.__version__.encode())
+    digest = hashlib.sha256()
+    for package in DEPENDENCIES:
+        digest.update(f"{package}=={importlib.metadata.version(package)};".encode())
     for path in sorted([*root.rglob("*.py"), *root.rglob("*.toml")]):
         if "notebooks" in path.parts or "__pycache__" in path.parts:
             continue
@@ -135,11 +143,16 @@ def cached(
         except Exception as error:  # noqa: BLE001 - a broken entry is computed again
             logger.warning(f"Ignoring unreadable cache entry {path}: {error}")
     result = compute()
-    directory.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_bytes(pickle.dumps(result, protocol=pickle.HIGHEST_PROTOCOL))
-    tmp.replace(path)  # atomic, so another kernel never reads half a file
     _results[key] = result
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(pickle.dumps(result, protocol=pickle.HIGHEST_PROTOCOL))
+        tmp.replace(path)  # atomic, so another kernel never reads half a file
+    except OSError as error:  # e.g. a full disk: the result is still returned
+        logger.warning(f"Could not store cache entry {path}: {error}")
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
     return result
 
 
