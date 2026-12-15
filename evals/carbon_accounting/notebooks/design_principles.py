@@ -43,7 +43,7 @@ def _():
     from evals.carbon_accounting import design_principles as dp
     from evals.carbon_accounting import sensitivities as sens
 
-    return REPO, ca, cache, dp, go, make_subplots, mo, pd, px, sens
+    return Path, REPO, ca, cache, dp, go, make_subplots, mo, pd, px, sens
 
 
 @app.cell
@@ -809,6 +809,79 @@ def _(
             mo.ui.plotly(_fig),
             table(shift, label="AT total and regional shift"),
             mo.accordion({"Per region": table(regional)}),
+        ]
+    )
+    return
+
+
+@app.cell(expand_output=True)
+def _(
+    Path,
+    REPO,
+    b_select,
+    country,
+    dp,
+    go,
+    horizon_select,
+    mo,
+    reference,
+    regional,
+    root_input,
+    technology_select,
+):
+    mo.stop(b_select.value is None)
+    # NUTS 3 shapes of the run's resources, dissolved to NUTS 2
+    _resources = REPO / "resources" / Path(root_input.value).name
+    _paths = [
+        _resources / s / "nuts3_shapes.geojson" for s in (reference, b_select.value)
+    ]
+    _path = next((p for p in _paths if p.is_file()), None)
+    mo.stop(
+        _path is None,
+        mo.callout(mo.md(f"⚠ No NUTS 3 shapes found: `{_paths[0]}`."), kind="warn"),
+    )
+    _shapes = dp.region_shapes(_path, country)
+    _delta = (
+        regional.xs(
+            (horizon_select.value, technology_select.value),
+            level=["horizon", "technology"],
+        )["Δ"]
+        .reindex(_shapes.index)
+        .fillna(0.0)
+    )
+    _limit = max(_delta.abs().max(), 1e-9)
+    _fig = go.Figure(
+        go.Choropleth(
+            geojson=_shapes.__geo_interface__,
+            locations=_shapes.index,
+            z=_delta.values,
+            zmin=-_limit,
+            zmax=_limit,
+            colorscale="RdBu",
+            marker_line_color="white",
+            colorbar=dict(title="Δ GW"),
+            hovertemplate="%{location}: %{z:.3f}<extra></extra>",
+        )
+    )
+    _fig.update_geos(fitbounds="locations", visible=False)
+    _fig.update_layout(
+        title=(
+            f"{technology_select.value}, {horizon_select.value}: "
+            f"{b_select.value} − {reference}"
+        ),
+        template="plotly_white",
+        margin=dict(t=60, b=20, l=0, r=0),
+        height=450,
+    )
+    mo.vstack(
+        [
+            mo.md(
+                f"Difference per NUTS 2 region, `{b_select.value}` minus "
+                f"`{reference}` (GW, GWh for batteries): blue where "
+                f"`{b_select.value}` builds more, red where it builds less. "
+                "Horizon and technology as above."
+            ),
+            mo.ui.plotly(_fig),
         ]
     )
     return
