@@ -18,12 +18,13 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
+import netCDF4
 import numpy as np
 import pandas as pd
 import pypsa
-import xarray as xr
 
 from evals.carbon_accounting.constants import AVIATION_CARRIERS, FUEL_CLAIM_CARRIERS
 from evals.carbon_accounting.utils import (
@@ -207,8 +208,15 @@ def find_scenarios(root: str | Path) -> dict[str, dict[str, Path]]:
 
 def read_meta(path: str | Path) -> dict:
     """Return the run configuration stored in a network file, without loading it."""
-    with xr.open_dataset(path) as ds:
-        return json.loads(ds.attrs["meta"])
+    stat = Path(path).stat()
+    return json.loads(_read_meta(str(Path(path).resolve()), stat.st_mtime_ns))
+
+
+@lru_cache(maxsize=1024)
+def _read_meta(path: str, mtime: int) -> str:
+    """Read the ``meta`` attribute only: xarray would decode every index (~10 s)."""
+    with netCDF4.Dataset(path) as ds:
+        return ds.getncattr("meta")
 
 
 def _method(meta: dict) -> tuple[str, bool, float, float]:
